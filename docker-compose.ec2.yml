@@ -2,25 +2,33 @@ services:
   rabbitmq:
     image: rabbitmq:3.12-management
     container_name: asyncorders-rabbitmq
+    hostname: rabbitmq
     ports:
       - "5672:5672"
       - "15672:15672"
     environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:-guest}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-guest}
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
     networks:
-      - asyncorders-network
+      asyncorders-network:
+        aliases:
+          - rabbitmq
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     restart: unless-stopped
 
   ms-ventas-producer:
-    image: ${DOCKERHUB_USERNAME}/ms-ventas-producer:latest
+    image: profegabogrobier/ms-ventas-producer:latest
     container_name: ms-ventas-producer
     ports:
       - "8080:8080"
@@ -29,8 +37,8 @@ services:
       SERVER_PORT: 8080
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_PORT: 5672
-      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME}
-      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-guest}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
       RABBITMQ_EXCHANGE_VENTAS: exchange.ventas
       RABBITMQ_EXCHANGE_NOTIFICACIONES: exchange.notificaciones
       RABBITMQ_EXCHANGE_DLX: exchange.dlx
@@ -52,7 +60,7 @@ services:
     restart: unless-stopped
 
   ms-documentos-consumer:
-    image: ${DOCKERHUB_USERNAME}/ms-documentos-consumer:latest
+    image: profegabogrobier/ms-documentos-consumer:latest
     container_name: ms-documentos-consumer
     ports:
       - "8082:8082"
@@ -61,8 +69,8 @@ services:
       SERVER_PORT: 8082
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_PORT: 5672
-      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME}
-      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-guest}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
       SPRING_RABBITMQ_LISTENER_SIMPLE_ACKNOWLEDGE_MODE: manual
       SPRING_RABBITMQ_LISTENER_SIMPLE_PREFETCH: 1
       SPRING_RABBITMQ_LISTENER_SIMPLE_RETRY_ENABLED: true
@@ -84,7 +92,7 @@ services:
     restart: unless-stopped
 
   ms-notificaciones-consumer:
-    image: ${DOCKERHUB_USERNAME}/ms-notificaciones-consumer:latest
+    image: profegabogrobier/ms-notificaciones-consumer:latest
     container_name: ms-notificaciones-consumer
     ports:
       - "8083:8083"
@@ -93,8 +101,8 @@ services:
       SERVER_PORT: 8083
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_PORT: 5672
-      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME}
-      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-guest}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
       SPRING_RABBITMQ_LISTENER_SIMPLE_ACKNOWLEDGE_MODE: manual
       SPRING_RABBITMQ_LISTENER_SIMPLE_PREFETCH: 1
       SPRING_RABBITMQ_LISTENER_SIMPLE_RETRY_ENABLED: true
@@ -117,8 +125,9 @@ services:
 
 volumes:
   rabbitmq_data:
-    driver: local
+    name: asyncorders-rabbitmq-data
 
 networks:
   asyncorders-network:
+    name: asyncorders-network
     driver: bridge
