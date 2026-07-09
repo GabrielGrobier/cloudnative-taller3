@@ -116,4 +116,9 @@ jobs:
             docker rm -f rabbitmq-cloudnative || true
             docker compose -f docker-compose.ec2.yml pull
             docker compose -f docker-compose.ec2.yml up -d --remove-orphans
+            until docker exec asyncorders-rabbitmq rabbitmq-diagnostics ping; do sleep 5; done
+            docker exec asyncorders-rabbitmq rabbitmqctl add_user '${{ secrets.RABBITMQ_USERNAME }}' '${{ secrets.RABBITMQ_PASSWORD }}' || docker exec asyncorders-rabbitmq rabbitmqctl change_password '${{ secrets.RABBITMQ_USERNAME }}' '${{ secrets.RABBITMQ_PASSWORD }}'
+            docker exec asyncorders-rabbitmq rabbitmqctl set_user_tags '${{ secrets.RABBITMQ_USERNAME }}' administrator
+            docker exec asyncorders-rabbitmq rabbitmqctl set_permissions -p / '${{ secrets.RABBITMQ_USERNAME }}' '.*' '.*' '.*'
+            docker compose -f docker-compose.ec2.yml restart ms-ventas-producer ms-documentos-consumer ms-notificaciones-consumer
             docker image prune -f
