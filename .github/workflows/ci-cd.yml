@@ -1,0 +1,116 @@
+name: CI/CD AsyncOrders
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+env:
+  JAVA_VERSION: '17'
+
+jobs:
+  build-and-push:
+    name: Build and push Docker images
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+
+      - name: Build ms-ventas-producer
+        working-directory: ms-ventas-producer
+        run: mvn -B -DskipTests package
+
+      - name: Build ms-documentos-consumer
+        working-directory: ms-documentos-consumer
+        run: mvn -B -DskipTests package
+
+      - name: Build ms-notificaciones-consumer
+        working-directory: ms-notificaciones-consumer
+        run: mvn -B -DskipTests package
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push ms-ventas-producer image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./ms-ventas-producer
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/ms-ventas-producer:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/ms-ventas-producer:${{ github.sha }}
+
+      - name: Build and push ms-documentos-consumer image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./ms-documentos-consumer
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/ms-documentos-consumer:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/ms-documentos-consumer:${{ github.sha }}
+
+      - name: Build and push ms-notificaciones-consumer image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./ms-notificaciones-consumer
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/ms-notificaciones-consumer:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/ms-notificaciones-consumer:${{ github.sha }}
+
+  deploy-ec2:
+    name: Deploy to EC2
+    runs-on: ubuntu-latest
+    needs: build-and-push
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create deployment directory on EC2
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: mkdir -p ~/cloudnative-taller3
+
+      - name: Copy Docker Compose file to EC2
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          source: docker-compose.ec2.yml
+          target: ~/cloudnative-taller3
+
+      - name: Pull and restart services on EC2
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            set -e
+            cd ~/cloudnative-taller3
+            printf 'DOCKERHUB_USERNAME=%s\n' '${{ secrets.DOCKERHUB_USERNAME }}' > .env
+            printf '%s' '${{ secrets.DOCKERHUB_TOKEN }}' | docker login -u '${{ secrets.DOCKERHUB_USERNAME }}' --password-stdin
+            docker compose -f docker-compose.ec2.yml pull
+            docker compose -f docker-compose.ec2.yml up -d
+            docker image prune -f
