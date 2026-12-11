@@ -39,6 +39,9 @@ jobs:
         working-directory: ms-notificaciones-consumer
         run: mvn -B -DskipTests package
 
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -52,6 +55,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: ./ms-ventas-producer
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: |
             ${{ env.DOCKERHUB_NAMESPACE }}/ms-ventas-producer:latest
@@ -61,6 +65,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: ./ms-documentos-consumer
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: |
             ${{ env.DOCKERHUB_NAMESPACE }}/ms-documentos-consumer:latest
@@ -70,6 +75,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: ./ms-notificaciones-consumer
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: |
             ${{ env.DOCKERHUB_NAMESPACE }}/ms-notificaciones-consumer:latest

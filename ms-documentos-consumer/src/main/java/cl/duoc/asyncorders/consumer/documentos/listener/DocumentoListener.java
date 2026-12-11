@@ -5,6 +5,7 @@ import java.io.IOException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Component;
+import org.springframework.retry.support.RetryTemplate;
 
 import com.rabbitmq.client.Channel;
 
@@ -19,12 +20,13 @@ import lombok.extern.slf4j.Slf4j;
 public class DocumentoListener {
 
 	private final DocumentoService documentoService;
+	private final RetryTemplate listenerRetryTemplate;
 
 	/**
 	 * Listener que consume mensajes de la cola de documentos
 	 */
 	@RabbitListener(queues = "${rabbitmq.queue.documentos}")
-	public void procesarMensajeDocumento(VentaMensaje mensaje, Message message, Channel channel) {
+	public void procesarMensajeDocumento(VentaMensaje mensaje, Message message, Channel channel) throws IOException {
 		long deliveryTag = message.getMessageProperties().getDeliveryTag();
 
 		log.info("Mensaje recibido en cola.documentos");
@@ -32,30 +34,30 @@ public class DocumentoListener {
 				mensaje.getTipoMensaje());
 
 		try {
-			// Procesar el documento
-			documentoService.generarDocumento(mensaje);
-
-			// Confirmar mensaje (ACK)
-			channel.basicAck(deliveryTag, false);
-			log.info("Mensaje procesado y confirmado (ACK)");
-
+			listenerRetryTemplate.execute(context -> {
+				log.info("Intento {} de procesamiento. VentaID={}",
+						context.getRetryCount() + 1, mensaje.getVentaId());
+				documentoService.generarDocumento(mensaje);
+				return null;
+			});
 		} catch (Exception e) {
-			log.error("Error al procesar mensaje: {}", e.getMessage());
-
-			try {
-				// Rechazar mensaje y enviarlo a DLQ (NACK)
-				channel.basicNack(deliveryTag, false, false);
-				log.warn("Mensaje rechazado y enviado a DLQ");
-			} catch (IOException ioException) {
-				log.error("Error al rechazar mensaje: {}", ioException.getMessage());
-			}
+			log.error("Procesamiento fallido después de los intentos configurados: {}", e.getMessage());
+			// Rechazar sin reencolar; RabbitMQ enruta el mensaje a la DLQ.
+			channel.basicNack(deliveryTag, false, false);
+			log.warn("Mensaje rechazado y enviado a DLQ");
+			return;
 		}
+
+		// Confirmar solo cuando el procesamiento haya terminado correctamente.
+		channel.basicAck(deliveryTag, false);
+		log.info("Mensaje procesado y confirmado (ACK)");
 	}
 
 	/**
 	 * Listener que monitorea la Dead Letter Queue de documentos
 	 */
-	@RabbitListener(queues = "${rabbitmq.queue.documentos.dlq}")
+	// Mantener los mensajes fallidos disponibles para revisión manual.
+	@RabbitListener(queues = "${rabbitmq.queue.documentos.dlq}", autoStartup = "false")
 	public void procesarMensajesDlq(VentaMensaje mensaje, Message message, Channel channel) {
 		long deliveryTag = message.getMessageProperties().getDeliveryTag();
 
