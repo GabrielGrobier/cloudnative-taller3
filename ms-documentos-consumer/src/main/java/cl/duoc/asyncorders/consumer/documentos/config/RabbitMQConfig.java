@@ -5,8 +5,10 @@ import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFacto
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
+import org.springframework.boot.autoconfigure.amqp.RabbitProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.retry.support.RetryTemplate;
 
 @Configuration
 public class RabbitMQConfig {
@@ -14,6 +16,21 @@ public class RabbitMQConfig {
 	@Bean
 	MessageConverter jsonMessageConverter() {
 		return new Jackson2JsonMessageConverter();
+	}
+
+	// Retry explícito del procesamiento, manteniendo ACK/NACK manuales.
+	@Bean
+	RetryTemplate listenerRetryTemplate(RabbitProperties rabbitProperties) {
+		var retry = rabbitProperties.getListener().getSimple().getRetry();
+		var builder = RetryTemplate.builder()
+				.maxAttempts(retry.isEnabled() ? retry.getMaxAttempts() : 1);
+		long interval = retry.getInitialInterval().toMillis();
+		if (interval > 0) {
+			builder.fixedBackoff(interval);
+		} else {
+			builder.noBackoff();
+		}
+		return builder.build();
 	}
 
 	@Bean
